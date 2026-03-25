@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtCore
 import org.kde.plasma.plasmoid
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.plasma5support as Plasma5Support
@@ -26,6 +27,22 @@ PlasmoidItem {
     readonly property int refreshInterval: Plasmoid.configuration.refreshInterval
     readonly property int warningThreshold: Plasmoid.configuration.warningThreshold
     readonly property int criticalThreshold: Plasmoid.configuration.criticalThreshold
+    readonly property bool initialScanComplete: {
+        for (var i = 0; i < allProviderIds.length; i++) {
+            var id = allProviderIds[i]
+            if (providerData[id] !== undefined) {
+                continue
+            }
+            if (Object.prototype.hasOwnProperty.call(providerErrors, id)) {
+                continue
+            }
+            if (Object.prototype.hasOwnProperty.call(providerBackoff, id)) {
+                continue
+            }
+            return false
+        }
+        return allProviderIds.length > 0
+    }
 
     // Compute worst usage across all providers with data
     readonly property real worstUsage: {
@@ -121,7 +138,19 @@ PlasmoidItem {
     function fetchProviderWithSource(providerId, sourceIndex) {
         setSourceIndex(providerId, sourceIndex)
         var source = sourceFallbackOrder[sourceIndex]
-        executable.exec("codexbar usage --provider " + providerId + " --source " + source + " --json")
+        executable.exec(buildUsageCommand(providerId, source))
+    }
+
+    function buildUsageCommand(providerId, source) {
+        var escapedProvider = providerId.replace(/'/g, "'\\''")
+        var escapedSource = source.replace(/'/g, "'\\''")
+        return "/bin/sh -lc 'if command -v codexbar >/dev/null 2>&1; then " +
+            "exec codexbar usage --provider " + escapedProvider + " --source " + escapedSource + " --json; " +
+            "elif [ -x \"$HOME/.local/bin/codexbar\" ]; then " +
+            "exec \"$HOME/.local/bin/codexbar\" usage --provider " + escapedProvider + " --source " + escapedSource + " --json; " +
+            "elif [ -x \"/usr/local/bin/codexbar\" ]; then " +
+            "exec /usr/local/bin/codexbar usage --provider " + escapedProvider + " --source " + escapedSource + " --json; " +
+            "else exit 127; fi'"
     }
 
     function handleResponse(providerId, stdout, exitCode) {
@@ -238,7 +267,13 @@ PlasmoidItem {
                 parts.push(getProviderDisplayName(id) + ": " + percent + "%")
             }
         }
-        return parts.length > 0 ? parts.join(" | ") : "Scanning providers..."
+        if (parts.length > 0) {
+            return parts.join(" | ")
+        }
+        if (initialScanComplete) {
+            return "No providers found"
+        }
+        return "Scanning providers..."
     }
 
     function formatRelativeTime(isoString) {

@@ -92,7 +92,12 @@ PlasmaExtras.Representation {
             PlasmaExtras.PlaceholderMessage {
                 visible: !root.hasAnyProvider
                 Layout.fillWidth: true
-                text: i18n("Scanning providers...")
+                text: root.initialScanComplete
+                    ? i18n("No providers found")
+                    : i18n("Scanning providers...")
+                explanation: root.initialScanComplete
+                    ? i18n("Check `codexbar usage --provider codex --source cli --json`, then restart plasmashell if the CLI works.")
+                    : ""
                 iconName: "view-refresh"
             }
         }
